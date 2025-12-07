@@ -19,7 +19,7 @@ class Time:
         return self.time_ns // 1_000_000
 
 class Runner:
-    def __init__(self, prog: Path):
+    def __init__(self, prog: Path, verbose=False):
         self.prog = prog
         self.dir = prog.parent
         self.day = prog.parent.name
@@ -27,7 +27,10 @@ class Runner:
         self.time: Time = Time(0)
         self._part1: str = None
         self._part2: str = None
-        self.verbose = False
+        if verbose:
+            self._vprint = print
+        else:
+            self._vprint = lambda *args: None
 
     @property
     def part1(self):
@@ -45,6 +48,7 @@ class Runner:
 
     def _run_exec(self, prog: Path, *args):
         start = time.time_ns()
+        self._vprint("[RUN]", prog, " ".join(str(x) for x in args))
         asyncio.run(self._async_run(prog, args))
         self.time = Time(time.time_ns() - start)
 
@@ -56,8 +60,7 @@ class Runner:
 
         extract_part = lambda l: l.decode().split(":", 1)[1].strip()
         async for l in proc.stdout:
-            if self.verbose:
-                print(l.decode().strip())
+            self._vprint(l.decode().strip())
             if l.startswith(b"Part 1"):
                 self._part1 = extract_part(l)
             elif l.startswith(b"Part 2"):
@@ -132,6 +135,14 @@ class Rust(Runner):
     def run(self):
         self._run_exec(self.prog, "input")
 
+class Java(Runner):
+    def compile(self):
+        cmd = ["javac", self.prog.name]
+        self._vprint("[Compile]", *cmd)
+        subprocess.run(cmd, cwd=self.dir)
+
+    def run(self):
+        self._run_exec("java", self.prog.with_suffix('').name, "input")
 
 run_formats = {
     ".py": Python,
@@ -143,9 +154,10 @@ run_formats = {
     ".sh": Bash,
     ".go": Go,
     ".zig": Zig,
+    ".java": Java,
 }
 
-def parse_days(year, day):
+def parse_days(year, day, verbose=False):
     year = CWD/"{}".format(year)
     if day:
         days = [year/"{:02}".format(day)]
@@ -160,10 +172,10 @@ def parse_days(year, day):
             if f.name == ".ignore":
                 break
             elif f.name.startswith("Jour{:02}.".format(d.name)) and f.suffix in run_formats:
-                r.append(run_formats[f.suffix](f))
+                r.append(run_formats[f.suffix](f, verbose))
                 break
             elif f.name == "Cargo.toml":
-                r.append(Rust(f))
+                r.append(Rust(f, verbose))
                 break
         else:
             print("Warning: No source found to run {}".format(d))
@@ -194,7 +206,7 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true", help="Let prog output be printed")
     args = parser.parse_args()
 
-    runners = parse_days(args.year, args.day)
+    runners = parse_days(args.year, args.day, args.verbose)
     for i, r in enumerate(runners):
         print("{} / {}".format(i+1, len(runners)))
         r.verbose = args.verbose
